@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Image Metadata Tool</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<style>
+    /* Animated gradient background */
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(-45deg, #0f0c29, #302b63, #24243e, #1a1a2e);
+        background-size: 400% 400%;
+        animation: gradientBG 15s ease infinite;
+        margin: 0;
+        padding: 20px;
+        color: #f0f0f0;
+    }
+    @keyframes gradientBG {
+        0% {background-position: 0% 50%;}
+        50% {background-position: 100% 50%;}
+        100% {background-position: 0% 50%;}
+    }
+
+    h1 {
+        text-align: center;
+        margin-bottom: 20px;
+        color: #fff;
+    }
+
+    #container {
+        max-width: 900px;
+        margin: auto;
+        background: rgba(20, 20, 30, 0.9);
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: 0 4px 25px rgba(0,0,0,0.5);
+    }
+
+    /* Hidden input + styled label button */
+    input[type="file"] {
+        display: none;
+    }
+    .upload-btn {
+        display: block;
+        width: fit-content;
+        padding: 12px 20px;
+        background: linear-gradient(45deg, #ff6b6b, #f94d6a, #5f27cd);
+        background-size: 200% 200%;
+        color: white;
+        font-weight: 600;
+        border-radius: 10px;
+        cursor: pointer;
+        text-align: center;
+        font-size: 16px;
+        transition: background-position 0.4s ease, transform 0.2s ease;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        margin: 0 auto 20px;
+    }
+    .upload-btn:hover {
+        background-position: right center;
+        transform: translateY(-2px);
+    }
+
+    #buttons {
+        text-align: center;
+        margin-top: 15px;
+    }
+
+    button {
+        padding: 8px 16px;
+        margin: 5px;
+        border: none;
+        border-radius: 8px;
+        background: linear-gradient(45deg, #ff6b6b, #f94d6a, #5f27cd);
+        background-size: 200% 200%;
+        color: white;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-position 0.4s ease;
+    }
+    button:hover {
+        background-position: right center;
+    }
+
+    #metadata {
+        margin-top: 20px;
+        background: rgba(40, 40, 50, 0.95);
+        padding: 15px;
+        border-radius: 8px;
+        border: 1px solid #555;
+        max-height: 400px;
+        overflow-y: auto;
+        font-size: 14px;
+        color: #ccc;
+    }
+
+    .meta-item {
+        padding: 5px 0;
+        border-bottom: 1px solid #333;
+    }
+
+    .meta-key {
+        font-weight: bold;
+        color: #ffb347;
+    }
+
+    #map {
+        height: 300px;
+        margin-top: 20px;
+        border-radius: 8px;
+        overflow: hidden;
+        display: none;
+        border: 1px solid #444;
+    }
+
+    strong {
+        color: #00e0ff;
+    }
+</style>
+</head>
+<body>
+
+<h1>Image Metadata Tool</h1>
+<div id="container">
+    <input type="file" id="fileInput" accept="image/*">
+    <label for="fileInput" class="upload-btn"> Select Image</label>
+
+    <div id="buttons" style="display:none;">
+        <button id="downloadOriginal">Download Original (with metadata)</button>
+        <button id="downloadStripped">Download Stripped (no metadata)</button>
+        <button id="downloadJSON">Download Metadata JSON</button>
+    </div>
+
+    <div id="metadata">Select an image to view metadata...</div>
+    <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/exifr/dist/full.umd.js"></script>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+let currentFile = null;
+let currentMetadata = {};
+
+document.getElementById('fileInput').addEventListener('change', async function(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    currentFile = file;
+
+    // Show buttons
+    document.getElementById('buttons').style.display = 'block';
+
+    try {
+        const metadata = await exifr.parse(file, { iptc: true, xmp: true, tiff: true, ifd0: true });
+        currentMetadata = metadata || {};
+        const metaDiv = document.getElementById('metadata');
+        metaDiv.innerHTML = '';
+
+        if (!metadata || Object.keys(metadata).length === 0) {
+            metaDiv.textContent = '⚠️ No metadata found in this image.';
+            document.getElementById('map').style.display = 'none';
+            return;
+        }
+
+        const metaCount = Object.keys(metadata).length;
+        const countDiv = document.createElement('div');
+        countDiv.innerHTML = `<strong>Metadata tags found:</strong> ${metaCount}`;
+        countDiv.style.marginBottom = '10px';
+        metaDiv.appendChild(countDiv);
+
+        for (let key in metadata) {
+            if (metadata[key] !== null && metadata[key] !== undefined) {
+                const div = document.createElement('div');
+                div.classList.add('meta-item');
+                div.innerHTML = `<span class="meta-key">${key}:</span> ${metadata[key]}`;
+                metaDiv.appendChild(div);
+            }
+        }
+
+        if (metadata.latitude && metadata.longitude) {
+            document.getElementById('map').style.display = 'block';
+            const map = L.map('map').setView([metadata.latitude, metadata.longitude], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+            L.marker([metadata.latitude, metadata.longitude]).addTo(map)
+                .bindPopup("Image Location").openPopup();
+        } else {
+            document.getElementById('map').style.display = 'none';
+        }
+
+    } catch (err) {
+        document.getElementById('metadata').textContent = 'Error reading metadata: ' + err;
+        document.getElementById('map').style.display = 'none';
+    }
+});
+
+document.getElementById('downloadOriginal').addEventListener('click', function() {
+    if (!currentFile) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(currentFile);
+    a.download = currentFile.name;
+    a.click();
+});
+
+document.getElementById('downloadStripped').addEventListener('click', function() {
+    if (!currentFile) return;
+    const img = new Image();
+    img.src = URL.createObjectURL(currentFile);
+    img.onload = function() {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob(blob => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = currentFile.name.replace(/\.[^/.]+$/, "") + "_stripped.jpg";
+            a.click();
+        }, 'image/jpeg', 1.0);
+    };
+});
+
+document.getElementById('downloadJSON').addEventListener('click', function() {
+    if (!currentMetadata || Object.keys(currentMetadata).length === 0) return;
+    const blob = new Blob([JSON.stringify(currentMetadata, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = currentFile.name.replace(/\.[^/.]+$/, "") + "_metadata.json";
+    a.click();
+});
+</script>
+
+</body>
+</html>
